@@ -26,6 +26,19 @@ on:
         description: |
           Defines the access token Nix should use when fetching from GitHub.
 
+      app_id:
+        required: false
+        description: |
+          ID of a GitHub App installed on the repositories in
+          `app_repositories`. With `app_private_key` and `app_repositories`,
+          the workflow mints a short-lived installation token for those
+          repositories and Nix uses it instead of `github_access_token`.
+
+      app_private_key:
+        required: false
+        description: |
+          Private key of the GitHub App in `app_id`.
+
     outputs:
       success:
         value: ${{ jobs.ci.outputs.success }}
@@ -43,6 +56,16 @@ on:
           example.
 
     inputs:
+      app_repositories:
+        type: string
+        required: false
+        default: ''
+        description: |
+          Repositories, in the calling repository's owner, that Nix may fetch
+          with a token minted from `app_id` and `app_private_key`: names
+          separated by commas or newlines, for example private flake inputs.
+          When empty, Nix uses `github_access_token`.
+
       skip_nix_install:
         type: boolean
         required: false
@@ -276,10 +299,19 @@ jobs:
           key: nix-git-cache-${{ runner.os }}-${{ hashFiles('**/flake.lock') }}
           restore-keys: |
             nix-git-cache-${{ runner.os }}-
+      - name: Mint a GitHub App token for private repositories
+        id: app-token
+        if: ${{ inputs.app_repositories != '' }}
+        uses: actions/create-github-app-token@v1.12.0
+        with:
+          app-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_private_key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.app_repositories }}
       - if: ${{ ! inputs.skip_nix_install }}
         uses: nixbuild/nix-quick-install-action@v34
         with:
-          github_access_token: ${{secrets.github_access_token}}
+          github_access_token: ${{ steps.app-token.outputs.token || secrets.github_access_token }}
           nix_on_tmpfs: ${{inputs.nix_on_tmpfs}}
           nix_conf: |
             experimental-features = nix-command flakes
@@ -294,7 +326,7 @@ jobs:
           generate_summary_for: ${{ inputs.generate_build_summary && 'workflow' || '' }}
       - name: Configure .netrc for GitHub token
         env:
-          GITHUB_ACCESS_TOKEN: ${{ secrets.github_access_token }}
+          GITHUB_ACCESS_TOKEN: ${{ steps.app-token.outputs.token || secrets.github_access_token }}
         run: |
           if [ -n "$GITHUB_ACCESS_TOKEN" ]; then
             printf 'machine github.com\nlogin github-token\npassword %s\n' "$GITHUB_ACCESS_TOKEN" >> "$HOME/.netrc"
