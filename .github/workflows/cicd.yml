@@ -26,7 +26,15 @@ jobs:
       - name: Build release script
         run: nix build .#packages.x86_64-linux.release
       - name: Verify build signature
-        run: test "$(nix path-info ./result --json | jq -r '.[].signatures[0]' | sed 's/:.*//')" = "nixbuild.net/rickard-1"
+        run: |
+          # The build must have been done by nixbuild.net. Any account key
+          # qualifies, so this works for forks that use their own account.
+          sig="$(nix path-info ./result --json | jq -r '.[].signatures[0]' | sed 's/:.*//')"
+          echo "signature key: $sig"
+          case "$sig" in
+            nixbuild.net/*) ;;
+            *) echo "::error::expected a nixbuild.net signature, got '$sig'"; exit 1 ;;
+          esac
       - name: Release if needed
         if: github.ref == 'refs/heads/master'
         run: ./result ${{steps.nix-archives.outputs.download-path}} ./RELEASE
@@ -63,7 +71,15 @@ jobs:
           mv flake.nix.new flake.nix
           nix build --system ${{ matrix.system }} .#simple-test-build
       - name: Verify build signature
-        run: test "$(nix path-info ./result --json | jq -r '.[].signatures[0]' | sed 's/:.*//')" = "nixbuild.net/rickard-1"
+        run: |
+          # The build must have been done by nixbuild.net. Any account key
+          # qualifies, so this works for forks that use their own account.
+          sig="$(nix path-info ./result --json | jq -r '.[].signatures[0]' | sed 's/:.*//')"
+          echo "signature key: $sig"
+          case "$sig" in
+            nixbuild.net/*) ;;
+            *) echo "::error::expected a nixbuild.net signature, got '$sig'"; exit 1 ;;
+          esac
 
 
   install-with-nix-quick-install-action:
